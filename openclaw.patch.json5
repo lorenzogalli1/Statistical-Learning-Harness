@@ -1,0 +1,159 @@
+// OpenClaw configuration for the Staty harness.
+//
+// This file is a patch: it is merged into your existing ~/.openclaw/openclaw.json and leaves
+// everything else there untouched (gateway, port, token, login). Objects are merged key by key;
+// lists and single values replace what is there.
+//
+// Before applying it, replace the placeholders with full paths on your machine:
+//   <OPENCLAW_DIR>       your OpenClaw folder, e.g. /home/you/.openclaw
+//   <STATY_SANDBOX_DIR>  Staty's sandbox folder, shown by `openclaw sandbox explain --agent main`
+//                        (the host folder mounted at /workspace)
+//   <TABPFN_DIR>         optional: the folder holding the TabPFN-3.5-Fast checkpoint
+//                        (uncomment its line under `main`)
+// On Windows write paths with doubled backslashes, e.g. C:\\Users\\you\\.openclaw\\io
+//
+// No model is set here: every agent uses your default model. To give an agent its own model:
+//   openclaw config set agents.entries.<agent>.model <provider>/<model>
+//
+// Apply:
+//   openclaw config patch --file openclaw.patch.json5 --dry-run
+//   openclaw config patch --file openclaw.patch.json5
+//   openclaw config validate
+{
+  agents: {
+    defaults: {
+      // No default files written into new agent folders.
+      skipBootstrap: true,
+      // No unattended heartbeat turns.
+      heartbeat: { every: "0m" },
+      sandbox: {
+        // Every agent runs every tool inside its own Docker container.
+        mode: "all",
+        scope: "agent",
+        // The sandbox folder (/workspace) is read-only inside the container: the agent cannot
+        // change its data, skills or tools, nor keep notes between sessions.
+        workspaceAccess: "ro",
+        // A session sees only the sessions it started itself, never earlier conversations.
+        sessionToolsVisibility: "spawned",
+        docker: {
+          // Built from docker-image/Dockerfile (docker build -t staty-sandbox:latest .).
+          image: "staty-sandbox:latest",
+          // No network inside the containers.
+          network: "none",
+          // No folder is shared by every agent: each agent gets only its own binds below,
+          // so the leakage reviewer never sees the analysis folder.
+          binds: [],
+          // Needed because the shared folders sit outside the agents' workspaces.
+          dangerouslyAllowExternalBindSources: true,
+        },
+      },
+    },
+
+    entries: {
+      // Staty, the analyst.
+      main: {
+        workspace: "<OPENCLAW_DIR>/workspace",
+        // Only the harness skills; none of OpenClaw's bundled skills.
+        skills: [
+          "scope-check",
+          "validation-design",
+          "feature-engineering",
+          "leakage-check",
+          "regression",
+          "classification",
+          "run-report",
+        ],
+        subagents: { allowAgents: ["main", "archivist", "leakage-reviewer"] },
+        sandbox: {
+          docker: {
+            // Built from docker-image/Dockerfile.full (adds PyTorch and TabPFN).
+            image: "staty-sandbox-full:latest",
+            binds: [
+              // Where Staty writes every analysis.
+              "<OPENCLAW_DIR>/io:/io:rw",
+              // Optional: the TabPFN-3.5-Fast checkpoint, read-only (see README).
+              // "<TABPFN_DIR>:/opt/tabpfn:ro",
+            ],
+            dangerouslyAllowExternalBindSources: true,
+          },
+        },
+        // Files are written with shell commands into /io, never with the file-editing tools.
+        tools: { deny: ["write", "edit", "apply_patch"] },
+      },
+
+      // The archivist: moves finished analyses into the archive and back.
+      archivist: {
+        name: "Archivist",
+        workspace: "<OPENCLAW_DIR>/workspace-archivist",
+        skills: ["archivist"],
+        sandbox: {
+          docker: {
+            binds: [
+              "<OPENCLAW_DIR>/runs-archive:/archive:rw",
+              "<OPENCLAW_DIR>/io:/io:rw",
+              "<OPENCLAW_DIR>/leakage-review:/review:rw",
+            ],
+            dangerouslyAllowExternalBindSources: true,
+          },
+        },
+        tools: { allow: ["read", "exec"] },
+      },
+
+      // The leakage reviewer: judges the columns blind, without seeing Staty's work.
+      "leakage-reviewer": {
+        name: "Leakage reviewer",
+        workspace: "<OPENCLAW_DIR>/workspace-leakage-reviewer",
+        skills: ["leakage-review"],
+        sandbox: {
+          docker: {
+            binds: [
+              // The same data Staty reads, read-only.
+              "<STATY_SANDBOX_DIR>:/data:ro",
+              "<OPENCLAW_DIR>/leakage-review:/review:rw",
+            ],
+            dangerouslyAllowExternalBindSources: true,
+          },
+        },
+        tools: { allow: ["read", "exec"] },
+      },
+    },
+  },
+
+  tools: {
+    profile: "coding",
+    // No web search or page fetching.
+    deny: ["group:web", "web_search", "web_fetch", "x_search"],
+    web: { search: { enabled: false }, fetch: { enabled: false } },
+    // Tools are called directly: no Tool Search, no Code Mode (whose JavaScript would run on
+    // the host, outside the container).
+    toolSearch: false,
+    codeMode: false,
+    // No automatic model turn when a background command ends.
+    exec: { notifyOnExit: false },
+    sandbox: { tools: { alsoAllow: ["ask_user"] } },
+  },
+
+  // No memory between analyses.
+  memory: {
+    search: { enabled: false, rememberAcrossConversations: false },
+  },
+
+  plugins: {
+    entries: {
+      // No automatic memory consolidation.
+      "memory-core": { config: { dreaming: { enabled: false } } },
+      // The web interface does not list other Claude Code conversations.
+      anthropic: { config: { sessionCatalog: { enabled: false } } },
+    },
+  },
+
+  // No self-learning: OpenClaw does not write new skills from past conversations.
+  skills: {
+    workshop: { autonomous: { mode: "off" } },
+  },
+
+  // No full-conversation trace files.
+  diagnostics: {
+    cacheTrace: { enabled: false },
+  },
+}

@@ -1,0 +1,47 @@
+# Staty sandbox image, full version: OpenClaw sandbox base + Python statistics/ML stack
+# + CPU PyTorch and the TabPFN package, so that TabPFN-3.5-Fast can be a candidate model.
+#
+# Build (from this folder):
+#   docker build -f Dockerfile.full -t staty-sandbox-full:latest .
+#
+# Everything is installed at BUILD time, because the running sandbox has no network.
+# constraints-full.txt fixes every library to the version the harness was tested with.
+#
+# The TabPFN-3.5-Fast checkpoint is NOT part of this image. Its licence (TabPFN-3.5 License
+# v1.0) is non-commercial: download it yourself from https://huggingface.co/Prior-Labs/tabpfn_3_5
+# after accepting the licence, put tabpfn-v3.5-fast-20260909.safetensors in a folder on the
+# host and mount that folder read-only at /opt/tabpfn in the sandbox (a bind in the agent's
+# sandbox.docker.binds). Without it every other model works; TabPFN fails to load.
+FROM openclaw-sandbox:bookworm-slim
+
+USER root
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3-pip python3-venv \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY constraints-full.txt /opt/staty/constraints.txt
+
+RUN pip3 install --no-cache-dir --break-system-packages \
+      --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple \
+      -c /opt/staty/constraints.txt \
+      numpy pandas scipy polars \
+      statsmodels pingouin linearmodels lifelines \
+      scikit-learn xgboost lightgbm catboost \
+      optuna shap scikit-optimize mlxtend imbalanced-learn \
+      matplotlib seaborn plotly \
+      jupyter ipykernel openpyxl pyarrow tqdm joblib \
+      torch tabpfn
+
+# Matplotlib and the other libraries write caches on first use; the sandbox's root file
+# system is read-only, so they go to /tmp. TabPFN sends no usage data (there is no network
+# anyway) and finds its checkpoint through TABPFN_FAST_CHECKPOINT.
+ENV MPLCONFIGDIR=/tmp/mpl \
+    XDG_CACHE_HOME=/tmp/.cache \
+    SKB_DATA_DIRECTORY=/tmp/skrub_data \
+    TORCH_HOME=/tmp/torch \
+    TABPFN_DISABLE_TELEMETRY=1 \
+    TABPFN_MODEL_CACHE_DIR=/opt/tabpfn \
+    TABPFN_FAST_CHECKPOINT=/opt/tabpfn/tabpfn-v3.5-fast-20260909.safetensors
+
+USER sandbox

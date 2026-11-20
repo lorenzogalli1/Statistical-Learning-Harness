@@ -1,0 +1,46 @@
+# Analyses, archive and leakage reviews: produced when the harness runs.
+# The folders stay in the repository through their placeholder file.
+io/*
+!io/.gitkeep
+runs-archive/*
+!runs-archive/.gitkeep
+leakage-review/*
+!leakage-review/.gitkeep
+
+# A filled-in copy of the config patch holds paths of your machine.
+*.local.json5
+
+# OpenClaw's own config and anything that may hold secrets.
+openclaw.json
+openclaw.json.*
+.env
+*.key
+*.pem
+
+# Model files and weights (the TabPFN checkpoint has its own licence and must not be shared).
+*.joblib
+*.pkl
+*.pickle
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+*.cbm
+*.onnx
+
+# Data files.
+*.csv
+*.parquet
+*.xlsx
+
+# Python and Jupyter caches.
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Editor and operating-system files.
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
