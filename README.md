@@ -1,4 +1,4 @@
-# Staty
+# Statistical Learning Harness
 
 A multi-agent harness for supervised statistical modelling on tabular data, built on
 [OpenClaw](https://github.com/openclaw/openclaw).
